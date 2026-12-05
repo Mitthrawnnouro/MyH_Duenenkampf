@@ -47,8 +47,9 @@ function findNames(text, players) {
 function cleanCandidateName(value) {
   let name = String(value || "")
     .replace(/[|•·]/g, " ")
+    .replace(/^\s*(?:R\d+\s*)+/i, "") // game rank badges (R3/R4/R5)
     .replace(/^\s*[\d.,:#-]+\s*/, "")
-    .replace(/\s+[\d.,]+(?:\s*\/\s*[\d.,]+)?\s*$/, "")
+    .replace(/\s+(?:\d{1,3}(?:[.,]\d{3})+|\d{4,})\s*$/, "") // combat power / score
     .replace(/\s+/g, " ")
     .replace(/^[^A-Za-zÄÖÜäöüß]+|[^A-Za-zÄÖÜäöüß.'’ -]+$/g, "")
     .trim();
@@ -58,37 +59,53 @@ function cleanCandidateName(value) {
     "kommandant", "punkte", "eigene persönliche punkte",
     "feindliche persönliche punkte", "teilnehmer des kampfes",
     "team 1", "team 2", "schlachtfeld details", "kampfzeit",
-    "antrag zum kampf", "regeln"
+    "antrag zum kampf", "regeln", "myh", "vs", "tycoon"
   ];
-  if (!name || ignored.some(word => normalize(name).includes(normalize(word)))) {
-    return "";
-  }
-  if (name.length < 2 || name.length > 32 || !/[A-Za-zÄÖÜäöüß]/.test(name)) {
-    return "";
-  }
+  const normalized = normalize(name);
+  if (!name || ignored.some(word => normalized.includes(normalize(word)))) return "";
+  if (name.length < 2 || name.length > 32 || !/[A-Za-zÄÖÜäöüß]/.test(name)) return "";
   if (/^\d+$/.test(name) || /^(r\d+|vs)$/i.test(name)) return "";
+  // Reject common OCR fragments that are clearly UI counters/timestamps.
+  if (/^\d/.test(name) || /\b(?:19|20)\d{2}\b/.test(name)) return "";
   return name;
 }
 
 function extractCandidates(lines, type, imageWidth, imageHeight) {
   const candidates = [];
+  const seen = new Set();
+
   for (const line of lines || []) {
-    const text = cleanCandidateName(line.text);
-    const box = line.bbox || {};
-    const x = Number(box.x0 || 0);
-    const y = Number(box.y0 || 0);
-    if (!text) continue;
+    const raw = String(line?.text || "").trim();
+    if (!raw) continue;
 
-    // Names in these game panels are in the central/right portion of each row.
-    const minX = type === "registration" ? imageWidth * 0.24 : imageWidth * 0.30;
-    const maxX = imageWidth * 0.78;
-    if (x < minX || x > maxX) continue;
-    if (y < imageHeight * 0.28 || y > imageHeight * 0.90) continue;
+    // Tesseract can merge the rank badge, name and score into one line.
+    // Split around long numeric score values, then evaluate each text segment.
+    const segments = raw
+      .replace(/\bR\d+\b/gi, " ")
+      .split(/\s+(?=\d{4,}\b)/)
+      .map(part => part.replace(/\b\d{4,}(?:[.,]\d+)?\b.*$/, "").trim())
+      .filter(Boolean);
 
-    if (!candidates.some(item => normalize(item.name) === normalize(text))) {
+    for (const segment of segments) {
+      const text = cleanCandidateName(segment);
+      if (!text) continue;
+
+      const key = normalize(text);
+      if (!key || seen.has(key)) continue;
+
+      // Do not discard names based on fixed x/y cutoffs. Screenshots may be
+      // cropped, scaled, or show different portions of the participant list.
+      // Coordinates are retained only for later visual review.
+      const box = line.bbox || {};
+      const x = Number(box.x0 || 0);
+      const y = Number(box.y0 || 0);
+      if (imageWidth && imageHeight && (x < 0 || y < 0)) continue;
+
+      seen.add(key);
       candidates.push({ name: text, bbox: box });
     }
   }
+
   return candidates;
 }
 
@@ -126,7 +143,11 @@ async function detectRosterSymbol(file, bbox) {
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(image, 0, 0);
     const h = image.naturalHeight;
-    const centerY = ((Number(bbox.y0 || 0) + Number(bbox.y1 || bbox.y0 || 0)) / 2) / h + 0.061;
+    if (!Number.isFinite(Number(bbox.y0)) || !Number.isFinite(Number(bbox.y1))) {
+      URL.revokeObjectURL(url);
+      return "unknown";
+    }
+    const centerY = ((Number(bbox.y0) + Number(bbox.y1)) / 2) / h + 0.061;
     const y0 = centerY - 0.018;
     const y1 = centerY + 0.018;
 
@@ -333,8 +354,12 @@ async function scanImages(files, type) {
     for (const item of combinedDetections) {
       const key = normalize(item.name);
       const old = merged.get(key);
-      if (!old || (old.status === "unknown" && item.status !== "unknown")) {
+      if (!old) {
         merged.set(key, item);
+      } else if (old.status === "unknown" && item.status !== "unknown") {
+        merged.set(key, item);
+      } else if (old.status !== "unknown" && item.status !== "unknown" && old.status !== item.status) {
+        merged.set(key, { ...old, status: "unknown", source: `${old.source}, ${item.source}` });
       }
     }
     setDetections([...merged.values()]);
