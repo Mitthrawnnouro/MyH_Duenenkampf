@@ -67,38 +67,40 @@ function extractCandidates(lines, imageWidth, imageHeight) {
     const raw = String(line?.text || "").trim();
     if (!raw) continue;
 
-    // Tesseract can merge the rank badge, name and score into one line.
-    // Split around long numeric score values, then evaluate each text segment.
-    // Remove game overlay buttons before evaluating the remaining name.
-    // These labels are sometimes read on the same OCR line as a partially
-    // covered player name, so rejecting the whole line would lose the name.
+    // Remove overlay labels and long score values before looking for names.
     const withoutOverlays = raw
-      .replace(/Antrag\s*zum\s*Kampf/gi, " ")
-      .replace(/Nicht\s*teilnehmen/gi, " ")
+      .replace(/Antrag\\s*zum\\s*Kampf/gi, " ")
+      .replace(/Nicht\\s*teilnehmen/gi, " ")
       .replace(/AntragzumKampf/gi, " ")
-      .replace(/Nichtteilnehmen/gi, " ");
+      .replace(/Nichtteilnehmen/gi, " ")
+      .replace(/\\b\\d{4,}(?:[.,]\\d+)?\\b.*$/g, " ");
 
-    const segments = withoutOverlays
-      .replace(/\bR\d+\b/gi, " ")
-      .split(/\s+(?=\d{4,}\b)/)
-      .map(part => part.replace(/\b\d{4,}(?:[.,]\d+)?\b.*$/, "").trim())
-      .filter(Boolean);
+    // OCR frequently adds short junk tokens before or after a name. Build
+    // short contiguous word groups so that "RE Harry Hir A" can still yield
+    // "Harry Hir", and "BET, Wisco JA" can still yield "Wisco JA".
+    const tokens = withoutOverlays.match(/[A-Za-zÄÖÜäöüßØø0-9=.'’'-]+/g) || [];
+    const phrases = [];
+    for (let size = 1; size <= Math.min(4, tokens.length); size++) {
+      for (let index = 0; index + size <= tokens.length; index++) {
+        const phrase = tokens.slice(index, index + size).join(" ");
+        if (size === 1 && normalize(phrase).length < 4) continue;
+        phrases.push(phrase);
+      }
+    }
 
-    for (const segment of segments) {
-      const text = cleanCandidateName(segment);
-      if (!text) continue;
+    // Keep the full cleaned line too; it can be the best candidate when OCR
+    // reads a name without surrounding noise.
+    phrases.push(withoutOverlays);
 
+    const box = line.bbox || {};
+    const x = Number(box.x0 || 0);
+    const y = Number(box.y0 || 0);
+    if (imageWidth && imageHeight && (x < 0 || y < 0)) continue;
+
+    for (const phrase of phrases) {
+      const text = cleanCandidateName(phrase);
       const key = normalize(text);
-      if (!key || seen.has(key)) continue;
-
-      // Do not discard names based on fixed x/y cutoffs. Screenshots may be
-      // cropped, scaled, or show different portions of the participant list.
-      // Coordinates are retained only for later visual review.
-      const box = line.bbox || {};
-      const x = Number(box.x0 || 0);
-      const y = Number(box.y0 || 0);
-      if (imageWidth && imageHeight && (x < 0 || y < 0)) continue;
-
+      if (!text || !key || seen.has(key)) continue;
       seen.add(key);
       candidates.push({ name: text, bbox: box });
     }
@@ -106,7 +108,6 @@ function extractCandidates(lines, imageWidth, imageHeight) {
 
   return candidates;
 }
-
 function countGreenPixels(ctx, x0, y0, x1, y1, width, height) {
   const left = Math.max(0, Math.floor(x0 * width));
   const top = Math.max(0, Math.floor(y0 * height));
