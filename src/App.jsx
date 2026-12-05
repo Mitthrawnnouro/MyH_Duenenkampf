@@ -17,14 +17,6 @@ const supabase =
       )
     : null;
 
-const initialNames = [
-  "Mitthrawnnouro",
-  "Smokingbuddha",
-  "Rotti",
-  "Dönk",
-  "Danarchy"
-];
-
 const statusLabels = {
   played: "Gespielt",
   subbed_in: "Eingewechselt",
@@ -52,6 +44,130 @@ function findNames(text, players) {
   );
 }
 
+function cleanCandidateName(value) {
+  let name = String(value || "")
+    .replace(/[|•·]/g, " ")
+    .replace(/^\s*[\d.,:#-]+\s*/, "")
+    .replace(/\s+[\d.,]+(?:\s*\/\s*[\d.,]+)?\s*$/, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[^A-Za-zÄÖÜäöüß]+|[^A-Za-zÄÖÜäöüß.'’ -]+$/g, "")
+    .trim();
+
+  const ignored = [
+    "gesamte kampfkraft", "weltuntergangszeit", "rang",
+    "kommandant", "punkte", "eigene persönliche punkte",
+    "feindliche persönliche punkte", "teilnehmer des kampfes",
+    "team 1", "team 2", "schlachtfeld details", "kampfzeit",
+    "antrag zum kampf", "regeln"
+  ];
+  if (!name || ignored.some(word => normalize(name).includes(normalize(word)))) {
+    return "";
+  }
+  if (name.length < 2 || name.length > 32 || !/[A-Za-zÄÖÜäöüß]/.test(name)) {
+    return "";
+  }
+  if (/^\d+$/.test(name) || /^(r\d+|vs)$/i.test(name)) return "";
+  return name;
+}
+
+function extractCandidates(lines, type, imageWidth, imageHeight) {
+  const candidates = [];
+  for (const line of lines || []) {
+    const text = cleanCandidateName(line.text);
+    const box = line.bbox || {};
+    const x = Number(box.x0 || 0);
+    const y = Number(box.y0 || 0);
+    if (!text) continue;
+
+    // Names in these game panels are in the central/right portion of each row.
+    const minX = type === "registration" ? imageWidth * 0.24 : imageWidth * 0.30;
+    const maxX = imageWidth * 0.78;
+    if (x < minX || x > maxX) continue;
+    if (y < imageHeight * 0.28 || y > imageHeight * 0.90) continue;
+
+    if (!candidates.some(item => normalize(item.name) === normalize(text))) {
+      candidates.push({ name: text, bbox: box });
+    }
+  }
+  return candidates;
+}
+
+function countGreenPixels(ctx, x0, y0, x1, y1, width, height) {
+  const left = Math.max(0, Math.floor(x0 * width));
+  const top = Math.max(0, Math.floor(y0 * height));
+  const right = Math.min(width, Math.ceil(x1 * width));
+  const bottom = Math.min(height, Math.ceil(y1 * height));
+  if (right <= left || bottom <= top) return 0;
+
+  const data = ctx.getImageData(left, top, right - left, bottom - top).data;
+  let count = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (g > 105 && g > r * 1.28 && g > b * 1.12) count++;
+  }
+  return count;
+}
+
+async function detectRosterSymbol(file, bbox) {
+  // The game places the green and blue person checkboxes at fixed horizontal
+  // positions. This is a best-effort visual signal; ambiguous cases stay manual.
+  try {
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    image.src = url;
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = reject;
+    });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0);
+    const h = image.naturalHeight;
+    const centerY = ((Number(bbox.y0 || 0) + Number(bbox.y1 || bbox.y0 || 0)) / 2) / h + 0.061;
+    const y0 = centerY - 0.018;
+    const y1 = centerY + 0.018;
+
+    const greenChecked = countGreenPixels(ctx, 0.595, y0, 0.665, y1, canvas.width, h);
+    const blueChecked = countGreenPixels(ctx, 0.835, y0, 0.915, y1, canvas.width, h);
+
+    URL.revokeObjectURL(url);
+    if (greenChecked > 18 && greenChecked > blueChecked * 1.25) return "played";
+    if (blueChecked > 18 && blueChecked > greenChecked * 1.25) return "bench";
+    return "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+function similarity(a, b) {
+  const x = normalize(a), y = normalize(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const prev = Array.from({ length: y.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= x.length; i++) {
+    let diagonal = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= y.length; j++) {
+      const old = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diagonal + (x[i - 1] === y[j - 1] ? 0 : 1));
+      diagonal = old;
+    }
+  }
+  return 1 - prev[y.length] / Math.max(x.length, y.length);
+}
+
+function matchKnownPlayer(name, list) {
+  const exact = list.find(player => normalize(player.name) === normalize(name));
+  if (exact) return exact;
+  const best = list
+    .map(player => ({ player, score: similarity(player.name, name) }))
+    .sort((a, b) => b.score - a.score)[0];
+  return best && best.score >= 0.88 ? best.player : null;
+}
+
 export default function App() {
   const [session, setSession] = useState(null);
   const [players, setPlayers] = useState([]);
@@ -74,6 +190,8 @@ export default function App() {
   );
   const [registrationText, setRegistrationText] = useState("");
   const [resultText, setResultText] = useState("");
+  const [registrationDetections, setRegistrationDetections] = useState([]);
+  const [resultDetections, setResultDetections] = useState([]);
   const [newPlayer, setNewPlayer] = useState("");
 
   const isAdmin = useMemo(() => {
@@ -166,53 +284,62 @@ async function login() {
 
 async function scanImages(files, type) {
   const selectedFiles = Array.from(files || []);
-
   if (!selectedFiles.length) return;
 
   setLoading(true);
-
-  const setProgress = type === "registration"
-    ? setRegistrationProgress
-    : setResultProgress;
-
-  const setText = type === "registration"
-    ? setRegistrationText
-    : setResultText;
+  const setProgress = type === "registration" ? setRegistrationProgress : setResultProgress;
+  const setText = type === "registration" ? setRegistrationText : setResultText;
+  const setDetections = type === "registration" ? setRegistrationDetections : setResultDetections;
 
   setText("");
+  setDetections([]);
   setProgress("Vorbereitung ...");
 
   let worker;
+  let combinedText = "";
+  let combinedDetections = [];
 
   try {
     worker = await createWorker("deu+eng");
 
-    let combinedText = "";
-
     for (let i = 0; i < selectedFiles.length; i++) {
       const file = selectedFiles[i];
-
-      setProgress(
-        `Bild ${i + 1} von ${selectedFiles.length}: ${file.name}`
-      );
+      setProgress(`Bild ${i + 1} von ${selectedFiles.length}: ${file.name}`);
 
       const result = await worker.recognize(file);
+      combinedText += `\n\n--- BILD ${i + 1}: ${file.name} ---\n${result.data.text || ""}`;
 
-      combinedText +=
-        `\n\n--- BILD ${i + 1}: ${file.name} ---\n` +
-        result.data.text;
+      const imageWidth = result.data.imageSize?.width || 831;
+      const imageHeight = result.data.imageSize?.height || 1920;
+      const candidates = extractCandidates(result.data.lines, type, imageWidth, imageHeight);
+
+      for (const candidate of candidates) {
+        const status = type === "registration"
+          ? await detectRosterSymbol(file, candidate.bbox)
+          : "result";
+        combinedDetections.push({
+          name: candidate.name,
+          status,
+          source: file.name
+        });
+      }
 
       setText(combinedText);
+      setDetections([...combinedDetections]);
     }
 
-    setProgress(
-      `${selectedFiles.length} Bilder erfolgreich ausgelesen`
-    );
-
-    setMessage(
-      `${selectedFiles.length} Fotos wurden erfolgreich verarbeitet.`
-    );
-
+    // Merge repeated names from multiple screenshots without losing a confirmed status.
+    const merged = new Map();
+    for (const item of combinedDetections) {
+      const key = normalize(item.name);
+      const old = merged.get(key);
+      if (!old || (old.status === "unknown" && item.status !== "unknown")) {
+        merged.set(key, item);
+      }
+    }
+    setDetections([...merged.values()]);
+    setProgress(`${selectedFiles.length} Bilder verarbeitet · ${merged.size} Namen-Kandidaten`);
+    setMessage(`${selectedFiles.length} Fotos wurden verarbeitet. Bitte die Erkennung vor dem Speichern kontrollieren.`);
   } catch (error) {
     setMessage("Fehler bei der Fotoauswertung: " + error.message);
   } finally {
@@ -221,34 +348,86 @@ async function scanImages(files, type) {
   }
 }
 
+  async function prepareRows() {
+    if (!supabase) return;
 
-  function prepareRows() {
-    const registered = findNames(registrationText, players);
-    const appeared = findNames(resultText, players);
+    const registration = [...registrationDetections];
+    const results = [...resultDetections];
 
+    const names = new Map();
+
+    [...registration, ...results].forEach(item => {
+      const cleaned = cleanCandidateName(item.name);
+      if (cleaned && !names.has(normalize(cleaned))) names.set(normalize(cleaned), cleaned);
+    });
+
+    // Existing players are matched first. Unknown OCR names are added to Supabase.
+    const resolvedPlayers = [...players];
+    for (const name of names.values()) {
+      if (matchKnownPlayer(name, resolvedPlayers)) continue;
+      const { data, error } = await supabase
+        .from("players")
+        .insert({ name })
+        .select("*")
+        .single();
+
+      if (!error && data) resolvedPlayers.push(data);
+      else if (error) {
+        // A case-insensitive duplicate may already exist; refresh below.
+        console.warn("Spieler konnte nicht automatisch angelegt werden:", name, error.message);
+      }
+    }
+
+    const { data: refreshedPlayers, error: refreshError } = await supabase
+      .from("players").select("*").order("name");
+    if (refreshError) {
+      setMessage("Spieler konnten nicht aktualisiert werden: " + refreshError.message);
+      return;
+    }
+    const allPlayers = refreshedPlayers || resolvedPlayers;
+    setPlayers(allPlayers);
+
+    const resultNames = results.map(item => item.name);
     const combined = new Map();
 
-    registered.forEach(player => {
+    for (const item of registration) {
+      const player = matchKnownPlayer(item.name, allPlayers);
+      if (!player) continue;
+
+      const appears = resultNames.some(name => similarity(name, player.name) >= 0.88);
+      let outcome = "bench";
+      if (item.status === "played") outcome = appears ? "played" : "absent";
+      else if (item.status === "bench") outcome = appears ? "subbed_in" : "bench";
+      else outcome = appears ? "played" : "bench";
+
       combined.set(player.id, {
         player,
         registration_status: "player",
-        outcome: appeared.some(p => p.id === player.id)
-          ? "played"
-          : "bench",
-        points: ""
+        outcome,
+        points: "",
+        detectionNote: item.status === "unknown"
+          ? "Symbol bitte prüfen"
+          : ""
       });
-    });
+    }
 
-    appeared.forEach(player => {
-      if (!combined.has(player.id)) {
-        combined.set(player.id, {
-          player,
-          registration_status: "player",
-          outcome: "played",
-          points: ""
-        });
-      }
-    });
+    // A player visible only in the result list is still an actual participant.
+    for (const item of results) {
+      const player = matchKnownPlayer(item.name, allPlayers);
+      if (!player || combined.has(player.id)) continue;
+      combined.set(player.id, {
+        player,
+        registration_status: "player",
+        outcome: "played",
+        points: "",
+        detectionNote: "Nur im Ergebnisbild erkannt"
+      });
+    }
+
+    if (!combined.size) {
+      setMessage("Keine Spielernamen sicher erkannt. Bitte OCR-Text prüfen oder Namen manuell ergänzen.");
+      return;
+    }
 
     setEventRowsDraft([...combined.values()]);
     setPage("review");
@@ -275,12 +454,30 @@ async function scanImages(files, type) {
 
     setLoading(true);
 
+    const { data: duplicateEvents, error: duplicateCheckError } = await supabase
+      .from("events")
+      .select("id")
+      .eq("title", title)
+      .eq("event_date", eventDate)
+      .eq("team", team);
+
+    if (duplicateCheckError) {
+      setMessage("Doppelprüfung fehlgeschlagen: " + duplicateCheckError.message);
+      setLoading(false);
+      return;
+    }
+    if (duplicateEvents?.length) {
+      setMessage("Dieses Event mit Datum und Team ist bereits vorhanden. Bitte prüfe die vorhandenen Einträge, damit keine Statistik doppelt gezählt wird.");
+      setLoading(false);
+      return;
+    }
+
     const { data: event, error } = await supabase
       .from("events")
       .insert({
         title,
         event_date: eventDate,
-        team: "Team 1",
+        team,
         registration_ocr: registrationText,
         result_ocr: resultText
       })
@@ -314,6 +511,8 @@ async function scanImages(files, type) {
       setMessage("Dünenkampf erfolgreich gespeichert!");
       setRegistrationText("");
       setResultText("");
+      setRegistrationDetections([]);
+      setResultDetections([]);
       setEventRowsDraft([]);
       await loadData();
       setPage("dashboard");
@@ -455,9 +654,9 @@ async function scanImages(files, type) {
                   <tr>
                     <th>Spieler</th>
                     <th>Einsätze</th>
-                    <th>Wechsel</th>
-                    <th>Bank</th>
-                    <th>Nicht dabei</th>
+                    <th>Eingewechselt</th>
+                    <th>Ersatzbank</th>
+                    <th>Nicht erschienen</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -522,7 +721,8 @@ async function scanImages(files, type) {
 <h3><Camera /> Anmeldungs-Screenshots</h3>
 
 <p>
-  Wähle alle Anmeldefotos für {team} gleichzeitig aus.
+  Wähle alle Anmeldefotos für {team} gleichzeitig aus. Die App liest Namen und versucht,
+  das grüne bzw. blaue Häkchen neben dem Personensymbol zu erkennen.
 </p>
 
 <input
@@ -537,6 +737,11 @@ async function scanImages(files, type) {
 {registrationProgress && (
   <p>{registrationProgress}</p>
 )}
+{registrationDetections.length > 0 && (
+  <p className="detectionSummary">
+    Erkannte Namen: {registrationDetections.map(item => `${item.name} (${item.status === "played" ? "Grün" : item.status === "bench" ? "Blau" : "Symbol prüfen"})`).join(" · ")}
+  </p>
+)}
 
 <textarea
   value={registrationText}
@@ -547,7 +752,8 @@ async function scanImages(files, type) {
 <h3><ImagePlus /> Ergebnis-Screenshots</h3>
 
 <p>
-  Wähle alle Ergebnisfotos für {team} gleichzeitig aus.
+  Wähle alle Ergebnisfotos für {team} gleichzeitig aus. Punkte und Rangplätze werden ignoriert;
+  die Ergebnisbilder dienen nur zum Abgleich der Spielernamen.
 </p>
 
 <input
@@ -561,6 +767,11 @@ async function scanImages(files, type) {
 
 {resultProgress && (
   <p>{resultProgress}</p>
+)}
+{resultDetections.length > 0 && (
+  <p className="detectionSummary">
+    Erkannte Namen: {resultDetections.map(item => item.name).join(" · ")}
+  </p>
 )}
 
 <textarea
@@ -584,14 +795,15 @@ async function scanImages(files, type) {
           <>
             <h2>Erkennung überprüfen</h2>
             <p>
-              Angemeldete Spieler ohne Ergebnisfund werden zunächst
-              als Ersatzbank vorgeschlagen. Bitte kontrolliere die
-              Zuordnung vor dem Speichern.
+              Grün + im Ergebnis = Einsatz · Grün + nicht im Ergebnis = nicht erschienen.
+              Blau + im Ergebnis = eingewechselt · Blau + nicht im Ergebnis = Ersatzbank.
+              Bitte kontrolliere besonders Einträge mit Erkennungshinweis.
             </p>
 
             {eventRowsDraft.map(row => (
               <article className="reviewRow" key={row.player.id}>
                 <b>{row.player.name}</b>
+                {row.detectionNote && <small style={{ display: "block", color: "#b7791f", margin: "4px 0" }}>{row.detectionNote}</small>}
                 <select
                   value={row.outcome}
                   onChange={e =>
