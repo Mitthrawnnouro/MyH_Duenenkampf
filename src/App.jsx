@@ -68,7 +68,16 @@ function extractCandidates(lines, imageWidth, imageHeight) {
 
     // Tesseract can merge the rank badge, name and score into one line.
     // Split around long numeric score values, then evaluate each text segment.
-    const segments = raw
+    // Remove game overlay buttons before evaluating the remaining name.
+    // These labels are sometimes read on the same OCR line as a partially
+    // covered player name, so rejecting the whole line would lose the name.
+    const withoutOverlays = raw
+      .replace(/Antrag\s*zum\s*Kampf/gi, " ")
+      .replace(/Nicht\s*teilnehmen/gi, " ")
+      .replace(/AntragzumKampf/gi, " ")
+      .replace(/Nichtteilnehmen/gi, " ");
+
+    const segments = withoutOverlays
       .replace(/\bR\d+\b/gi, " ")
       .split(/\s+(?=\d{4,}\b)/)
       .map(part => part.replace(/\b\d{4,}(?:[.,]\d+)?\b.*$/, "").trim())
@@ -175,19 +184,19 @@ function matchKnownPlayer(name, list) {
   const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
 
+  // First accept a visible fragment only if it occurs in exactly one
+  // saved player name. This is especially useful when a game overlay hides
+  // the end of a name. Four characters are required to avoid weak guesses.
+  if (needle.length >= 4) {
+    const partialMatches = list.filter(player =>
+      normalize(player.name).includes(needle)
+    );
+    if (partialMatches.length === 1) return partialMatches[0];
+  }
+
   const ranked = list.map(player => {
     const candidate = normalize(player.name);
-    let score = similarity(candidate, needle);
-
-    // OCR may only see a continuous part of a name because a UI bar covers
-    // the remaining letters. Accept that only when it identifies one player.
-    if (needle.length >= 4 && candidate.includes(needle)) {
-      score = Math.max(score, needle.length / candidate.length);
-    }
-    if (candidate.length >= 4 && needle.includes(candidate)) {
-      score = Math.max(score, candidate.length / needle.length);
-    }
-    return { player, score };
+    return { player, score: similarity(candidate, needle) };
   }).sort((a, b) => b.score - a.score);
 
   const best = ranked[0];
@@ -408,7 +417,9 @@ async function scanImages(files, type) {
       const player = matchKnownPlayer(item.name, allPlayers);
       if (!player) continue;
 
-      const appears = resultNames.some(name => similarity(name, player.name) >= 0.88);
+      const appears = resultNames.some(name =>
+        matchKnownPlayer(name, allPlayers)?.id === player.id
+      );
       let outcome = "bench";
       if (item.status === "played") outcome = appears ? "played" : "absent";
       else if (item.status === "bench") outcome = appears ? "subbed_in" : "bench";
