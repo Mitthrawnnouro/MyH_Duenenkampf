@@ -33,7 +33,7 @@ function normalize(value) {
 
 
 function cleanCandidateName(value) {
-  let name = String(value || "")
+  const name = String(value || "")
     .replace(/[|•·]/g, " ")
     .replace(/^\s*(?:R\d+\s*)+/i, "") // game rank badges (R3/R4/R5)
     .replace(/^\s*[\d.,:#-]+\s*/, "")
@@ -58,7 +58,7 @@ function cleanCandidateName(value) {
   return name;
 }
 
-function extractCandidates(lines, type, imageWidth, imageHeight) {
+function extractCandidates(lines, imageWidth, imageHeight) {
   const candidates = [];
   const seen = new Set();
 
@@ -329,7 +329,7 @@ async function scanImages(files, type) {
 
   let worker;
   let combinedText = "";
-  let combinedDetections = [];
+  const combinedDetections = [];
 
   try {
     worker = await createWorker("deu+eng");
@@ -343,7 +343,7 @@ async function scanImages(files, type) {
 
       const imageWidth = result.data.imageSize?.width || 831;
       const imageHeight = result.data.imageSize?.height || 1920;
-      const candidates = extractCandidates(result.data.lines, type, imageWidth, imageHeight);
+      const candidates = extractCandidates(result.data.lines, imageWidth, imageHeight);
 
       for (const candidate of candidates) {
         const status = type === "registration"
@@ -384,7 +384,7 @@ async function scanImages(files, type) {
   }
 }
 
-  async function prepareRows() {
+  function prepareRows() {
     if (!supabase) return;
 
     const registration = [...registrationDetections];
