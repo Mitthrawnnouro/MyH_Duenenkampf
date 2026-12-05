@@ -28,6 +28,7 @@ const statusLabels = {
 function normalize(value) {
   return String(value || "")
     .toLowerCase()
+    .replace(/ø/g, "o")
     .replace(/[^a-z0-9äöüß]/g, "");
 }
 
@@ -184,27 +185,35 @@ function matchKnownPlayer(name, list) {
   const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
 
-  // First accept a visible fragment only if it occurs in exactly one
-  // saved player name. This is especially useful when a game overlay hides
-  // the end of a name. Four characters are required to avoid weak guesses.
-  if (needle.length >= 4) {
-    const partialMatches = list.filter(player =>
-      normalize(player.name).includes(needle)
-    );
-    if (partialMatches.length === 1) return partialMatches[0];
-  }
+  // OCR often misreads one or two letters inside a visible name fragment.
+  // Compare the OCR text against every same-sized window of each saved name,
+  // rather than requiring an exact contiguous substring.
+  const fragmentScore = (candidate, fragment) => {
+    if (candidate.includes(fragment)) return 1;
+    let bestScore = 0;
+    const minLength = Math.max(1, fragment.length - 2);
+    const maxLength = Math.min(candidate.length, fragment.length + 2);
+    for (let size = minLength; size <= maxLength; size++) {
+      for (let start = 0; start + size <= candidate.length; start++) {
+        bestScore = Math.max(bestScore, similarity(candidate.slice(start, start + size), fragment));
+      }
+    }
+    return bestScore;
+  };
 
   const ranked = list.map(player => {
     const candidate = normalize(player.name);
-    return { player, score: similarity(candidate, needle) };
+    const score = needle.length >= 4 ? fragmentScore(candidate, needle) : similarity(candidate, needle);
+    return { player, score };
   }).sort((a, b) => b.score - a.score);
 
   const best = ranked[0];
   const second = ranked[1];
   if (!best) return null;
 
-  const minScore = needle.length >= 8 ? 0.72 : needle.length >= 5 ? 0.82 : 0.94;
-  const clearWinner = !second || best.score - second.score >= 0.10;
+  // Short fragments are inherently ambiguous; require a stronger score.
+  const minScore = needle.length >= 8 ? 0.78 : needle.length >= 6 ? 0.84 : 0.94;
+  const clearWinner = !second || best.score - second.score >= 0.12;
   return best.score >= minScore && clearWinner ? best.player : null;
 }
 
