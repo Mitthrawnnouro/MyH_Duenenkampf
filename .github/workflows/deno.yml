@@ -3,7 +3,7 @@
 # separate terms of service, privacy policy, and support
 # documentation.
 
-# This workflow will install Deno then run `deno lint` and `deno test`.
+# This workflow installs Deno, runs the linter, and runs tests when test files exist.
 # For more information see: https://github.com/denoland/setup-deno
 
 name: Deno
@@ -30,13 +30,14 @@ jobs:
         with:
           deno-version: v1.46.3
 
-      # Uncomment this step to verify the use of 'deno fmt' on each commit.
-      # - name: Verify formatting
-      # - name: Verify formatting
-      #   run: deno fmt --check
-
       - name: Run linter
         run: deno lint
 
-      - name: Run tests
-        run: deno test -A
+      - name: Run tests when test files exist
+        shell: bash
+        run: |
+          if find . -type f \( -name '*_test.ts' -o -name '*.test.ts' -o -name '*_test.js' -o -name '*.test.js' \) -not -path './.git/*' -print -quit | grep -q .; then
+            deno test -A
+          else
+            echo 'No Deno test files found; skipping test execution.'
+          fi
