@@ -517,29 +517,57 @@ async function scanImages(files, type) {
               onChange={e => setEventDate(e.target.value)}
             />
 
-            <h3><Camera /> Anmeldungs-Screenshot</h3>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={e => scanImage(e.target.files[0], "registration")}
-            />
-            <textarea
-              value={registrationText}
-              onChange={e => setRegistrationText(e.target.value)}
-              placeholder="Erkannter Anmeldetext – hier kontrollieren oder korrigieren"
-            />
+           
+<h3><Camera /> Anmeldungs-Screenshots</h3>
 
-            <h3><ImagePlus /> Ergebnis-Screenshot</h3>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={e => scanImage(e.target.files[0], "result")}
-            />
-            <textarea
-              value={resultText}
-              onChange={e => setResultText(e.target.value)}
-              placeholder="Erkannter Ergebnistexte – hier kontrollieren oder korrigieren"
-            />
+<p>
+  Wähle alle Anmeldefotos für {team} gleichzeitig aus.
+</p>
+
+<input
+  type="file"
+  accept="image/*"
+  multiple
+  onChange={e =>
+    scanImages(e.target.files, "registration")
+  }
+/>
+
+{registrationProgress && (
+  <p>{registrationProgress}</p>
+)}
+
+<textarea
+  value={registrationText}
+  onChange={e => setRegistrationText(e.target.value)}
+  placeholder="Erkannte Anmeldedaten aller Bilder"
+/>
+
+<h3><ImagePlus /> Ergebnis-Screenshots</h3>
+
+<p>
+  Wähle alle Ergebnisfotos für {team} gleichzeitig aus.
+</p>
+
+<input
+  type="file"
+  accept="image/*"
+  multiple
+  onChange={e =>
+    scanImages(e.target.files, "result")
+  }
+/>
+
+{resultProgress && (
+  <p>{resultProgress}</p>
+)}
+
+<textarea
+  value={resultText}
+  onChange={e => setResultText(e.target.value)}
+  placeholder="Erkannte Ergebnisse aller Bilder"
+/>
+
 
             <button
               className="primary"
