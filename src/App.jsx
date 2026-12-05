@@ -63,6 +63,12 @@ export default function App() {
   const [loading, setLoading] = useState(false);
 
   const [title, setTitle] = useState("Dünenkampf");
+  
+  const [team, setTeam] = useState("Team 1");
+
+  const [registrationProgress, setRegistrationProgress] = useState("");
+  const [resultProgress, setResultProgress] = useState("");
+
   const [eventDate, setEventDate] = useState(
     new Date().toISOString().slice(0, 10)
   );
@@ -157,27 +163,64 @@ async function login() {
     setPage("dashboard");
   }
 
-  async function scanImage(file, type) {
-    if (!file) return;
-    setLoading(true);
-    setMessage("Bild wird ausgelesen. Bitte warten ...");
 
-    try {
-      const worker = await createWorker("deu+eng");
+async function scanImages(files, type) {
+  const selectedFiles = Array.from(files || []);
+
+  if (!selectedFiles.length) return;
+
+  setLoading(true);
+
+  const setProgress = type === "registration"
+    ? setRegistrationProgress
+    : setResultProgress;
+
+  const setText = type === "registration"
+    ? setRegistrationText
+    : setResultText;
+
+  setText("");
+  setProgress("Vorbereitung ...");
+
+  let worker;
+
+  try {
+    worker = await createWorker("deu+eng");
+
+    let combinedText = "";
+
+    for (let i = 0; i < selectedFiles.length; i++) {
+      const file = selectedFiles[i];
+
+      setProgress(
+        `Bild ${i + 1} von ${selectedFiles.length}: ${file.name}`
+      );
+
       const result = await worker.recognize(file);
-      await worker.terminate();
 
-      if (type === "registration") {
-        setRegistrationText(result.data.text);
-      } else {
-        setResultText(result.data.text);
-      }
-      setMessage("Texterkennung abgeschlossen.");
-    } catch (error) {
-      setMessage("Fehler bei der Texterkennung: " + error.message);
+      combinedText +=
+        `\n\n--- BILD ${i + 1}: ${file.name} ---\n` +
+        result.data.text;
+
+      setText(combinedText);
     }
+
+    setProgress(
+      `${selectedFiles.length} Bilder erfolgreich ausgelesen`
+    );
+
+    setMessage(
+      `${selectedFiles.length} Fotos wurden erfolgreich verarbeitet.`
+    );
+
+  } catch (error) {
+    setMessage("Fehler bei der Fotoauswertung: " + error.message);
+  } finally {
+    if (worker) await worker.terminate();
     setLoading(false);
   }
+}
+
 
   function prepareRows() {
     const registered = findNames(registrationText, players);
