@@ -357,7 +357,15 @@ async function scanImages(files, type) {
 
       const imageWidth = result.data.imageSize?.width || 831;
       const imageHeight = result.data.imageSize?.height || 1920;
-      const candidates = extractCandidates(result.data.lines, imageWidth, imageHeight);
+      // Tesseract.js 6 returns plain text by default; line objects may be absent.
+      // Keep geometry when available, otherwise split the recognized text into
+      // synthetic lines so candidate extraction still works in both workflows.
+      const ocrLines = Array.isArray(result.data.lines) && result.data.lines.length
+        ? result.data.lines
+        : String(result.data.text || "")
+            .split(/\\r?\\n/)
+            .map(text => ({ text, bbox: null }));
+      const candidates = extractCandidates(ocrLines, imageWidth, imageHeight);
 
       for (const candidate of candidates) {
         const status = type === "registration"
