@@ -122,19 +122,34 @@ export default function App() {
     loadData();
   }, [session]);
 
-  async function login() {
-    if (!supabase || !email.trim()) return;
-    setLoading(true);
-    const { error } = await supabase.auth.signInWithOtp({
-      email: email.trim().toLowerCase(),
-      options: {
-        emailRedirectTo: window.location.origin
-      }
-    });
-    setMessage(error ? error.message :
-      "Anmeldelink wurde per E-Mail versendet.");
-    setLoading(false);
+  
+const [password, setPassword] = useState("");
+
+async function login() {
+  if (!supabase || !email.trim() || !password) {
+    setMessage("Bitte E-Mail und Passwort eingeben.");
+    return;
   }
+
+  setLoading(true);
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim().toLowerCase(),
+    password
+  });
+
+  if (error) {
+    setMessage("Anmeldung fehlgeschlagen: " + error.message);
+  } else {
+    setSession(data.session);
+    setPassword("");
+    setMessage("Erfolgreich angemeldet.");
+    setPage("dashboard");
+  }
+
+  setLoading(false);
+}
+
 
   async function logout() {
     await supabase?.auth.signOut();
@@ -534,21 +549,46 @@ export default function App() {
         )}
       </footer>
 
-      {page === "login" && (
-        <section className="panel">
-          <h2><Shield /> Administrator-Login</h2>
-          <p>Nur eingetragene Administratoren können schreiben.</p>
-          <input
-            type="email"
-            placeholder="Administrator-E-Mail"
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-          />
-          <button className="primary" onClick={login} disabled={loading}>
-            Anmeldelink anfordern
-          </button>
-        </section>
-      )}
+
+{page === "login" && (
+  <section className="panel">
+    <h2><Shield /> MyH Administrator-Login</h2>
+
+    <p>
+      Anmeldung für berechtigte Allianz-Administratoren.
+    </p>
+
+    <label>E-Mail-Adresse</label>
+    <input
+      type="email"
+      placeholder="Administrator-E-Mail"
+      value={email}
+      onChange={e => setEmail(e.target.value)}
+      autoComplete="username"
+    />
+
+    <label>Passwort</label>
+    <input
+      type="password"
+      placeholder="Dein Passwort"
+      value={password}
+      onChange={e => setPassword(e.target.value)}
+      autoComplete="current-password"
+      onKeyDown={e => {
+        if (e.key === "Enter") login();
+      }}
+    />
+
+    <button
+      className="primary"
+      onClick={login}
+      disabled={loading}
+    >
+      <LogIn /> Sicher anmelden
+    </button>
+  </section>
+)}
+
 
       {loading && <div className="loading">Bitte warten ...</div>}
     </main>
