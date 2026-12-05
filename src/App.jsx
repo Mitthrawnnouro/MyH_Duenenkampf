@@ -496,6 +496,17 @@ async function scanImages(files, type) {
           <>
             <h2><CalendarDays /> Neues Event</h2>
 
+            
+<label>Team auswählen</label>
+
+<select
+  value={team}
+  onChange={e => setTeam(e.target.value)}
+>
+  <option value="Team 1">Team 1</option>
+  <option value="Team 2">Team 2</option>
+</select>
+
             <label>Eventname</label>
             <input value={title} onChange={e => setTitle(e.target.value)} />
 
