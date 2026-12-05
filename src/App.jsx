@@ -67,18 +67,16 @@ function extractCandidates(lines, imageWidth, imageHeight) {
     const raw = String(line?.text || "").trim();
     if (!raw) continue;
 
-    // Remove overlay labels and long score values before looking for names.
     const withoutOverlays = raw
-      .replace(/Antrag\\s*zum\\s*Kampf/gi, " ")
-      .replace(/Nicht\\s*teilnehmen/gi, " ")
+      .replace(/Antrag\s*zum\s*Kampf/gi, " ")
+      .replace(/Nicht\s*teilnehmen/gi, " ")
       .replace(/AntragzumKampf/gi, " ")
       .replace(/Nichtteilnehmen/gi, " ")
-      .replace(/\\b\\d{4,}(?:[.,]\\d+)?\\b.*$/g, " ");
+      .replace(/\b\d{4,}(?:[.,]\d+)?\b.*$/g, " ");
 
-    // OCR frequently adds short junk tokens before or after a name. Build
-    // short contiguous word groups so that "RE Harry Hir A" can still yield
-    // "Harry Hir", and "BET, Wisco JA" can still yield "Wisco JA".
-    const tokens = withoutOverlays.match(/[A-Za-zÄÖÜäöüßØø0-9=.'’'-]+/g) || [];
+    // OCR may add short junk tokens around a real name. Test short word
+    // groups independently so "RE Harry Hir A" can yield "Harry Hir".
+    const tokens = withoutOverlays.match(/[A-Za-zÄÖÜäöüßØø0-9=.'’-]+/g) || [];
     const phrases = [];
     for (let size = 1; size <= Math.min(4, tokens.length); size++) {
       for (let index = 0; index + size <= tokens.length; index++) {
@@ -87,9 +85,6 @@ function extractCandidates(lines, imageWidth, imageHeight) {
         phrases.push(phrase);
       }
     }
-
-    // Keep the full cleaned line too; it can be the best candidate when OCR
-    // reads a name without surrounding noise.
     phrases.push(withoutOverlays);
 
     const box = line.bbox || {};
