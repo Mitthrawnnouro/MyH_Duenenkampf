@@ -1,11 +1,11 @@
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { createWorker } from "tesseract.js";
 import {
   Shield, Users, Camera, Trophy, CalendarDays,
   LogIn, LogOut, RefreshCw, Plus, Save,
-  ImagePlus, ChartNoAxesCombined
+  ImagePlus
 } from "lucide-react";
 
 const supabase =
@@ -24,12 +24,6 @@ const statusLabels = {
   absent: "Nicht teilgenommen"
 };
 
-const colors = {
-  played: "#168a55",
-  subbed_in: "#2475d2",
-  bench: "#c58a18",
-  absent: "#c43e43"
-};
 
 function normalize(value) {
   return String(value || "")
@@ -37,15 +31,9 @@ function normalize(value) {
     .replace(/[^a-z0-9äöüß]/g, "");
 }
 
-function findNames(text, players) {
-  const normalizedText = normalize(text);
-  return players.filter(p =>
-    normalizedText.includes(normalize(p.name))
-  );
-}
 
 function cleanCandidateName(value) {
-  let name = String(value || "")
+  const name = String(value || "")
     .replace(/[|•·]/g, " ")
     .replace(/^\s*(?:R\d+\s*)+/i, "") // game rank badges (R3/R4/R5)
     .replace(/^\s*[\d.,:#-]+\s*/, "")
@@ -70,7 +58,7 @@ function cleanCandidateName(value) {
   return name;
 }
 
-function extractCandidates(lines, type, imageWidth, imageHeight) {
+function extractCandidates(lines, imageWidth, imageHeight) {
   const candidates = [];
   const seen = new Set();
 
@@ -181,12 +169,34 @@ function similarity(a, b) {
 }
 
 function matchKnownPlayer(name, list) {
-  const exact = list.find(player => normalize(player.name) === normalize(name));
+  const needle = normalize(name);
+  if (!needle || needle.length < 3) return null;
+
+  const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
-  const best = list
-    .map(player => ({ player, score: similarity(player.name, name) }))
-    .sort((a, b) => b.score - a.score)[0];
-  return best && best.score >= 0.88 ? best.player : null;
+
+  const ranked = list.map(player => {
+    const candidate = normalize(player.name);
+    let score = similarity(candidate, needle);
+
+    // OCR may only see a continuous part of a name because a UI bar covers
+    // the remaining letters. Accept that only when it identifies one player.
+    if (needle.length >= 4 && candidate.includes(needle)) {
+      score = Math.max(score, needle.length / candidate.length);
+    }
+    if (candidate.length >= 4 && needle.includes(candidate)) {
+      score = Math.max(score, candidate.length / needle.length);
+    }
+    return { player, score };
+  }).sort((a, b) => b.score - a.score);
+
+  const best = ranked[0];
+  const second = ranked[1];
+  if (!best) return null;
+
+  const minScore = needle.length >= 8 ? 0.72 : needle.length >= 5 ? 0.82 : 0.94;
+  const clearWinner = !second || best.score - second.score >= 0.10;
+  return best.score >= minScore && clearWinner ? best.player : null;
 }
 
 export default function App() {
@@ -214,6 +224,7 @@ export default function App() {
   const [registrationDetections, setRegistrationDetections] = useState([]);
   const [resultDetections, setResultDetections] = useState([]);
   const [newPlayer, setNewPlayer] = useState("");
+  const [playerListText, setPlayerListText] = useState("");
 
   const isAdmin = useMemo(() => {
     const allowed = ["sonnendrache@hotmail.com"];
@@ -318,7 +329,7 @@ async function scanImages(files, type) {
 
   let worker;
   let combinedText = "";
-  let combinedDetections = [];
+  const combinedDetections = [];
 
   try {
     worker = await createWorker("deu+eng");
@@ -332,7 +343,7 @@ async function scanImages(files, type) {
 
       const imageWidth = result.data.imageSize?.width || 831;
       const imageHeight = result.data.imageSize?.height || 1920;
-      const candidates = extractCandidates(result.data.lines, type, imageWidth, imageHeight);
+      const candidates = extractCandidates(result.data.lines, imageWidth, imageHeight);
 
       for (const candidate of candidates) {
         const status = type === "registration"
@@ -373,7 +384,7 @@ async function scanImages(files, type) {
   }
 }
 
-  async function prepareRows() {
+  function prepareRows() {
     if (!supabase) return;
 
     const registration = [...registrationDetections];
@@ -386,31 +397,9 @@ async function scanImages(files, type) {
       if (cleaned && !names.has(normalize(cleaned))) names.set(normalize(cleaned), cleaned);
     });
 
-    // Existing players are matched first. Unknown OCR names are added to Supabase.
-    const resolvedPlayers = [...players];
-    for (const name of names.values()) {
-      if (matchKnownPlayer(name, resolvedPlayers)) continue;
-      const { data, error } = await supabase
-        .from("players")
-        .insert({ name })
-        .select("*")
-        .single();
-
-      if (!error && data) resolvedPlayers.push(data);
-      else if (error) {
-        // A case-insensitive duplicate may already exist; refresh below.
-        console.warn("Spieler konnte nicht automatisch angelegt werden:", name, error.message);
-      }
-    }
-
-    const { data: refreshedPlayers, error: refreshError } = await supabase
-      .from("players").select("*").order("name");
-    if (refreshError) {
-      setMessage("Spieler konnten nicht aktualisiert werden: " + refreshError.message);
-      return;
-    }
-    const allPlayers = refreshedPlayers || resolvedPlayers;
-    setPlayers(allPlayers);
+    // The manually maintained roster is authoritative. Never create players
+    // from uncertain OCR fragments; only match them against existing players.
+    const allPlayers = players;
 
     const resultNames = results.map(item => item.name);
     const combined = new Map();
@@ -556,6 +545,31 @@ async function scanImages(files, type) {
     setMessage(error ? error.message : "Spieler hinzugefügt.");
     setNewPlayer("");
     await loadData();
+  }
+
+  async function addPlayerList() {
+    if (!supabase || !isAdmin || !playerListText.trim()) return;
+    const names = [...new Set(
+      playerListText.split(/[\\n,;]+/).map(name => name.trim()).filter(Boolean)
+    )];
+    const existing = new Set(players.map(player => normalize(player.name)));
+    const fresh = names.filter(name => !existing.has(normalize(name)));
+    if (!fresh.length) {
+      setMessage("Keine neuen Spielernamen gefunden.");
+      return;
+    }
+    setLoading(true);
+    const { error } = await supabase.from("players").insert(
+      fresh.map(name => ({ name }))
+    );
+    if (error) {
+      setMessage("Spielerliste konnte nicht vollständig gespeichert werden: " + error.message);
+    } else {
+      setMessage(fresh.length + " Spielernamen wurden hinzugefügt.");
+      setPlayerListText("");
+    }
+    await loadData();
+    setLoading(false);
   }
 
   const statistics = useMemo(() => {
@@ -705,14 +719,27 @@ async function scanImages(files, type) {
             </div>
 
             {isAdmin && (
-              <div className="addPlayer">
-                <input
-                  value={newPlayer}
-                  onChange={e => setNewPlayer(e.target.value)}
-                  placeholder="Neuen Spielernamen eingeben"
-                />
-                <button onClick={addPlayer}><Plus /> Hinzufügen</button>
-              </div>
+              <>
+                <div className="addPlayer">
+                  <input
+                    value={newPlayer}
+                    onChange={e => setNewPlayer(e.target.value)}
+                    placeholder="Neuen Spielernamen eingeben"
+                  />
+                  <button onClick={addPlayer}><Plus /> Hinzufügen</button>
+                </div>
+                <div className="addPlayer" style={{ display: "block", marginTop: 16 }}>
+                  <label>Spielerliste einmalig einfügen (ein Name pro Zeile)</label>
+                  <textarea
+                    value={playerListText}
+                    onChange={e => setPlayerListText(e.target.value)}
+                    placeholder={"Spielername 1\\nSpielername 2\\nSpielername 3"}
+                  />
+                  <button onClick={addPlayerList} disabled={loading || !playerListText.trim()}>
+                    <Plus /> Gesamte Liste hinzufügen
+                  </button>
+                </div>
+              </>
             )}
           </>
         )}
