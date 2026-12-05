@@ -293,13 +293,14 @@ async function scanImages(files, type) {
       return;
     }
 
-    const rows = eventRowsDraft.map(row => ({
-      event_id: event.id,
-      player_id: row.player.id,
-      registration_status: row.registration_status,
-      outcome: row.outcome,
-      points: row.points === "" ? null : Number(row.points)
-    }));
+ const rows = eventRowsDraft.map(row => ({
+  event_id: event.id,
+  player_id: row.player.id,
+  team: team,
+  registration_status: row.registration_status,
+  outcome: row.outcome,
+  points: row.points === "" ? null : Number(row.points)
+}));
 
     const { error: saveError } = await supabase
       .from("event_players").insert(rows);
