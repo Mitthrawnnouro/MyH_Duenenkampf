@@ -367,12 +367,24 @@ async function scanImages(files, type) {
             .map(text => ({ text, bbox: null }));
       const candidates = extractCandidates(ocrLines, imageWidth, imageHeight);
 
+      // OCR creates many possible word groups. Only keep candidates that
+      // confidently match a player from the shared roster.
+      const matchedPlayers = new Map();
       for (const candidate of candidates) {
+        const player = matchKnownPlayer(candidate.name, players);
+        if (!player) continue;
+        const previous = matchedPlayers.get(player.id);
+        if (!previous || normalize(candidate.name).length > normalize(previous.candidate.name).length) {
+          matchedPlayers.set(player.id, { player, candidate });
+        }
+      }
+
+      for (const { player, candidate } of matchedPlayers.values()) {
         const status = type === "registration"
           ? await detectRosterSymbol(file, candidate.bbox)
           : "result";
         combinedDetections.push({
-          name: candidate.name,
+          name: player.name,
           status,
           source: file.name
         });
