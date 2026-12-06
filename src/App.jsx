@@ -440,7 +440,7 @@ async function scanImages(files, type) {
             sourceImage.onerror = reject;
           });
           const cropX = Math.floor(imageWidth * 0.23);
-          const cropWidth = Math.floor(imageWidth * 0.24);
+          const cropWidth = Math.floor(imageWidth * 0.43);
           const nameCanvas = document.createElement("canvas");
           nameCanvas.width = cropWidth;
           nameCanvas.height = imageHeight;
@@ -481,7 +481,7 @@ async function scanImages(files, type) {
         const hasNameGeometry = Number.isFinite(candidateX) &&
           Number.isFinite(candidateY) &&
           candidateX >= imageWidth * 0.22 &&
-          candidateX <= imageWidth * 0.53 &&
+          candidateX <= imageWidth * 0.66 &&
           candidateY >= imageHeight * 0.30 &&
           candidateY <= imageHeight * 0.80;
         // Exact full-name OCR remains usable anywhere. Approximate fragments
