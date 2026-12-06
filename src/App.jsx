@@ -202,8 +202,8 @@ function normalizeUnicodeName(value) {
   return String(value || "")
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
-    .replace(/[^\\p{L}\\p{N}]/gu, "");
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 function matchKnownPlayer(name, list, allowFuzzy = true) {
