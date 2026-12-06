@@ -84,7 +84,7 @@ function extractCandidates(lines, imageWidth, imageHeight) {
     for (let size = 1; size <= Math.min(4, tokens.length); size++) {
       for (let index = 0; index + size <= tokens.length; index++) {
         const phrase = tokens.slice(index, index + size).join(" ");
-        if (size === 1 && normalize(phrase).length < 4) continue;
+        if (size === 1 && normalize(phrase).length < 3) continue;
         phrases.push(phrase);
       }
     }
@@ -201,6 +201,9 @@ function matchKnownPlayer(name, list) {
 
   const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
+  // Three-character roster names (for example OCC) are valid, but too short
+  // for safe fuzzy matching. Accept them only when OCR reads them exactly.
+  if (needle.length === 3) return null;
 
   // OCR often misreads one or two letters inside a visible name fragment.
   // Compare the OCR text against every same-sized window of each saved name,
