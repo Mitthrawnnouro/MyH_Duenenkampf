@@ -103,25 +103,10 @@ function extractCandidates(lines, imageWidth, imageHeight) {
 
   return candidates;
 }
-function countGreenPixels(ctx, x0, y0, x1, y1, width, height) {
-  const left = Math.max(0, Math.floor(x0 * width));
-  const top = Math.max(0, Math.floor(y0 * height));
-  const right = Math.min(width, Math.ceil(x1 * width));
-  const bottom = Math.min(height, Math.ceil(y1 * height));
-  if (right <= left || bottom <= top) return 0;
-
-  const data = ctx.getImageData(left, top, right - left, bottom - top).data;
-  let count = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    const r = data[i], g = data[i + 1], b = data[i + 2];
-    if (g > 105 && g > r * 1.28 && g > b * 1.12) count++;
-  }
-  return count;
-}
-
-async function detectRosterSymbol(file, bbox) {
-  // The game places the green and blue person checkboxes at fixed horizontal
-  // positions. This is a best-effort visual signal; ambiguous cases stay manual.
+async function detectRosterStatuses(file) {
+  // The registration screenshots may not contain OCR bounding boxes. Detect
+  // the green check marks directly in the two fixed checkbox columns instead.
+  // Both columns use a green check mark; the column identifies the status.
   try {
     const image = new Image();
     const url = URL.createObjectURL(file);
@@ -136,24 +121,54 @@ async function detectRosterSymbol(file, bbox) {
     canvas.height = image.naturalHeight;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(image, 0, 0);
-    const h = image.naturalHeight;
-    if (!Number.isFinite(Number(bbox.y0)) || !Number.isFinite(Number(bbox.y1))) {
-      URL.revokeObjectURL(url);
-      return "unknown";
-    }
-    const centerY = ((Number(bbox.y0) + Number(bbox.y1)) / 2) / h + 0.061;
-    const y0 = centerY - 0.018;
-    const y1 = centerY + 0.018;
 
-    const greenChecked = countGreenPixels(ctx, 0.595, y0, 0.665, y1, canvas.width, h);
-    const blueChecked = countGreenPixels(ctx, 0.835, y0, 0.915, y1, canvas.width, h);
+    const width = canvas.width;
+    const height = canvas.height;
+    const greenLeft = Math.floor(0.58 * width);
+    const greenRight = Math.ceil(0.68 * width);
+    const blueLeft = Math.floor(0.82 * width);
+    const blueRight = Math.ceil(0.93 * width);
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    const greenCounts = new Uint16Array(height);
+    const blueCounts = new Uint16Array(height);
+
+    for (let y = Math.floor(height * 0.30); y < Math.floor(height * 0.80); y++) {
+      for (let x = greenLeft; x < greenRight; x++) {
+        const offset = (y * width + x) * 4;
+        const red = pixels[offset], green = pixels[offset + 1], blue = pixels[offset + 2];
+        if (green > 100 && green > red * 1.25 && green > blue * 1.10) greenCounts[y]++;
+      }
+      for (let x = blueLeft; x < blueRight; x++) {
+        const offset = (y * width + x) * 4;
+        const red = pixels[offset], green = pixels[offset + 1], blue = pixels[offset + 2];
+        if (green > 100 && green > red * 1.25 && green > blue * 1.10) blueCounts[y]++;
+      }
+    }
+
+    const detected = [];
+    let clusterStart = -1;
+    for (let y = Math.floor(height * 0.30); y <= Math.floor(height * 0.80); y++) {
+      const active = y < height * 0.80 && greenCounts[y] + blueCounts[y] >= 5;
+      if (active && clusterStart < 0) clusterStart = y;
+      if (!active && clusterStart >= 0) {
+        const clusterEnd = y - 1;
+        if (clusterEnd - clusterStart >= 7) {
+          let greenTotal = 0, blueTotal = 0;
+          for (let row = clusterStart; row <= clusterEnd; row++) {
+            greenTotal += greenCounts[row];
+            blueTotal += blueCounts[row];
+          }
+          if (greenTotal > 18 && greenTotal > blueTotal * 1.25) detected.push("played");
+          else if (blueTotal > 18 && blueTotal > greenTotal * 1.25) detected.push("bench");
+        }
+        clusterStart = -1;
+      }
+    }
 
     URL.revokeObjectURL(url);
-    if (greenChecked > 18 && greenChecked > blueChecked * 1.25) return "played";
-    if (blueChecked > 18 && blueChecked > greenChecked * 1.25) return "bench";
-    return "unknown";
+    return detected;
   } catch {
-    return "unknown";
+    return [];
   }
 }
 
@@ -379,16 +394,25 @@ async function scanImages(files, type) {
         }
       }
 
-      for (const { player, candidate } of matchedPlayers.values()) {
+      const orderedMatches = [...matchedPlayers.values()];
+      // OCR text is returned in top-to-bottom order. The symbol scan returns
+      // checked rows in the same order. Only pair them when every visible
+      // matched name has a corresponding unambiguous check mark.
+      const rowStatuses = type === "registration"
+        ? await detectRosterStatuses(file)
+        : [];
+      const canPairStatuses = type === "registration" && rowStatuses.length === orderedMatches.length;
+
+      orderedMatches.forEach(({ player }, index) => {
         const status = type === "registration"
-          ? await detectRosterSymbol(file, candidate.bbox)
+          ? (canPairStatuses ? rowStatuses[index] : "unknown")
           : "result";
         combinedDetections.push({
           name: player.name,
           status,
           source: file.name
         });
-      }
+      });
 
       setText(combinedText);
       setDetections([...combinedDetections]);
