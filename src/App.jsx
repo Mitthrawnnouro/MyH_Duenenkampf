@@ -29,7 +29,10 @@ function normalize(value) {
   return String(value || "")
     .toLowerCase()
     .replace(/ø/g, "o")
-    .replace(/[^a-z0-9äöüß]/g, "");
+    .replace(/ß/g, "ss")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "");
 }
 
 
@@ -378,7 +381,7 @@ async function scanImages(files, type) {
       const ocrLines = Array.isArray(result.data.lines) && result.data.lines.length
         ? result.data.lines
         : String(result.data.text || "")
-            .split(/\\r?\\n/)
+            .split(/\r?\n/)
             .map(text => ({ text, bbox: null }));
       const candidates = extractCandidates(ocrLines, imageWidth, imageHeight);
 
