@@ -43,7 +43,7 @@ function cleanCandidateName(value) {
     .replace(/^\s*[\d.,:#-]+\s*/, "")
     .replace(/^([A-Za-z]{1,3})\s+(\d{4,})$/, "$1$2") // OCR may split an alphanumeric player ID such as "JC 28102"
     .replace(/\s+/g, " ")
-    .replace(/^[^A-Za-zÄÖÜäöüß]+|[^A-Za-zÄÖÜäöüß.'’ -]+$/g, "")
+    .replace(/^[^A-Za-zÄÖÜäöüß0-9]+|[^A-Za-zÄÖÜäöüß0-9.'’ -]+$/g, "")
     .trim();
 
   const ignored = [
