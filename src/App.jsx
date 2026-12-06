@@ -499,6 +499,9 @@ async function scanImages(files, type) {
             0, 0, nameCanvas.width, nameCanvas.height
           );
           const cropResult = await worker.recognize(nameCanvas, {}, { text: true, blocks: true });
+          // Include the dedicated name-crop OCR in the editable diagnostic text.
+          // The primary OCR log alone cannot show whether the second pass saw a name.
+          combinedText += `\\n\\n--- NAME-AUSSCHNITT OCR: ${file.name} ---\\n${cropResult.data.text || "(kein Text erkannt)"}`;
           const cropLines = (cropResult.data.blocks || []).flatMap(block =>
             (block.paragraphs || []).flatMap(paragraph =>
               (paragraph.lines || []).map(line => ({
