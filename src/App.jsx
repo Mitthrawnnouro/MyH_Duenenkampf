@@ -198,9 +198,27 @@ function similarity(a, b) {
   return 1 - prev[y.length] / Math.max(x.length, y.length);
 }
 
+function normalizeUnicodeName(value) {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[^\\p{L}\\p{N}]/gu, "");
+}
+
 function matchKnownPlayer(name, list, allowFuzzy = true) {
   const needle = normalize(name);
   if (!needle || needle.length < 2) return null;
+
+  // This Cyrillic roster name is visually read by Tesseract as Latin glyphs.
+  // Treat that OCR spelling as a dedicated alias and never let it fall
+  // through to general fuzzy matching (which could select an unrelated player).
+  if (needle === "nobpbiu") {
+    const target = list.find(player =>
+      normalizeUnicodeName(player.name) === "добрыйds"
+    );
+    return target || null;
+  }
 
   const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
