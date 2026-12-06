@@ -570,6 +570,7 @@ async function scanImages(files, type) {
       // OCR creates many possible word groups. Only keep candidates that
       // confidently match a player from the shared roster.
       const matchedPlayers = new Map();
+      const matchDiagnostics = [];
       for (const candidate of candidates) {
         const box = candidate?.bbox || {};
         const candidateX = Number(box.x0);
@@ -585,6 +586,12 @@ async function scanImages(files, type) {
         // rows. The enlarged crop can still contain overlay text; treating every
         // crop line as trusted lets unrelated fragments falsely match long names.
         const player = matchKnownPlayer(candidate.name, players, hasNameGeometry);
+        if (candidate?.fromNameCrop || player?.name === "Thorben" || player?.name === "AliceZombieland" ||
+            /thorb|alice/i.test(candidate.name)) {
+          matchDiagnostics.push(
+            `${candidate.fromNameCrop ? "Ausschnitt" : "Haupt-OCR"}: "${candidate.name}" @ x=${Math.round(candidateX || 0)}, y=${Math.round(candidateY || 0)}; fuzzy=${hasNameGeometry}; Treffer=${player?.name || "keiner"}`
+          );
+        }
         if (!player) continue;
         const previous = matchedPlayers.get(player.id);
         if (!previous || normalize(candidate.name).length > normalize(previous.candidate.name).length) {
@@ -592,6 +599,9 @@ async function scanImages(files, type) {
         }
       }
 
+      if (matchDiagnostics.length) {
+        combinedText += `\\n\\n--- SPIELER-ABGLEICH DIAGNOSE ---\\n${matchDiagnostics.slice(0, 100).join("\\n")}`;
+      }
       const orderedMatches = [...matchedPlayers.values()];
       // Match each checked box to the OCR name in the same visual row.
       // In this game layout the checkbox sits below the name by roughly 6%
