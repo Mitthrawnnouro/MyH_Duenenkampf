@@ -206,6 +206,17 @@ function matchKnownPlayer(name, list, allowFuzzy = true) {
   if (exact) return exact;
   if (!allowFuzzy) return null;
 
+  // Tesseract commonly confuses lowercase l with capital I in short
+  // alphanumeric player names (for example "Glo67" for "GIO 67").
+  // Accept only a unique match after this narrowly scoped OCR normalization.
+  const ocrLetterMatches = list.filter(player => {
+    const saved = normalize(player.name);
+    if (saved.length !== needle.length) return false;
+    const corrected = needle.replace(/l/g, "i").replace(/0/g, "o");
+    return saved === corrected;
+  });
+  if (ocrLetterMatches.length === 1) return ocrLetterMatches[0];
+
   // Recover a single missing or misread first character, but only when the
   // remaining suffix matches one saved player exactly. This covers OCR
   // reading "Iarak" as "larak" and dropping the initial G in "GIO 67".
