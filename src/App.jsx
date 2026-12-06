@@ -41,7 +41,7 @@ function cleanCandidateName(value) {
     .replace(/[|•·]/g, " ")
     .replace(/^\s*(?:R\d+\s*)+/i, "") // game rank badges (R3/R4/R5)
     .replace(/^\s*[\d.,:#-]+\s*/, "")
-    .replace(/\s+(?:\d{1,3}(?:[.,]\d{3})+|\d{4,})\s*$/, "") // combat power / score
+    .replace(/^([A-Za-z]{1,3})\s+(\d{4,})$/, "$1$2") // OCR may split an alphanumeric player ID such as "JC 28102"
     .replace(/\s+/g, " ")
     .replace(/^[^A-Za-zÄÖÜäöüß]+|[^A-Za-zÄÖÜäöüß.'’ -]+$/g, "")
     .trim();
@@ -74,8 +74,7 @@ function extractCandidates(lines, imageWidth, imageHeight) {
       .replace(/Antrag\s*zum\s*Kampf/gi, " ")
       .replace(/Nicht\s*teilnehmen/gi, " ")
       .replace(/AntragzumKampf/gi, " ")
-      .replace(/Nichtteilnehmen/gi, " ")
-      .replace(/\b\d{4,}(?:[.,]\d+)?\b.*$/g, " ");
+      .replace(/Nichtteilnehmen/gi, " ");
 
     // OCR may add short junk tokens around a real name. Test short word
     // groups independently so "RE Harry Hir A" can yield "Harry Hir".
