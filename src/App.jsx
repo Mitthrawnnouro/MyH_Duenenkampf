@@ -483,21 +483,31 @@ async function scanImages(files, type) {
           const cropWidth = Math.floor(imageWidth * 0.43);
           const cropY = Math.floor(imageHeight * 0.20);
           const cropHeight = Math.floor(imageHeight * 0.70);
+          // Enlarge the player-name strip before OCR. Names such as "GIO 67"
+          // can be visually clear in the source screenshot but missed when
+          // the full roster image is processed at its original resolution.
+          const cropScale = 2;
           const nameCanvas = document.createElement("canvas");
-          nameCanvas.width = cropWidth;
-          nameCanvas.height = cropHeight;
-          const nameContext = nameCanvas.getContext("2d");
-          nameContext.drawImage(sourceImage, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+          nameCanvas.width = cropWidth * cropScale;
+          nameCanvas.height = cropHeight * cropScale;
+          const nameContext = nameCanvas.getContext("2d", { willReadFrequently: true });
+          nameContext.imageSmoothingEnabled = true;
+          nameContext.imageSmoothingQuality = "high";
+          nameContext.drawImage(
+            sourceImage,
+            cropX, cropY, cropWidth, cropHeight,
+            0, 0, nameCanvas.width, nameCanvas.height
+          );
           const cropResult = await worker.recognize(nameCanvas, {}, { text: true, blocks: true });
           const cropLines = (cropResult.data.blocks || []).flatMap(block =>
             (block.paragraphs || []).flatMap(paragraph =>
               (paragraph.lines || []).map(line => ({
                 text: line.text || "",
                 bbox: line.bbox ? {
-                  x0: Number(line.bbox.x0) + cropX,
-                  x1: Number(line.bbox.x1) + cropX,
-                  y0: Number(line.bbox.y0) + cropY,
-                  y1: Number(line.bbox.y1) + cropY
+                  x0: Number(line.bbox.x0) / cropScale + cropX,
+                  x1: Number(line.bbox.x1) / cropScale + cropX,
+                  y0: Number(line.bbox.y0) / cropScale + cropY,
+                  y1: Number(line.bbox.y1) / cropScale + cropY
                 } : null
               }))
             )
