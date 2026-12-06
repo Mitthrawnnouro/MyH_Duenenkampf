@@ -83,7 +83,7 @@ function extractCandidates(lines, imageWidth, imageHeight) {
     for (let size = 1; size <= Math.min(4, tokens.length); size++) {
       for (let index = 0; index + size <= tokens.length; index++) {
         const phrase = tokens.slice(index, index + size).join(" ");
-        if (size === 1 && normalize(phrase).length < 3) continue;
+        if (size === 1 && normalize(phrase).length < 2) continue;
         phrases.push(phrase);
       }
     }
@@ -204,6 +204,13 @@ function matchKnownPlayer(name, list) {
 
   const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
+  // Two-letter OCR fragments are accepted only as a unique prefix of one
+  // saved roster name. This handles names partly hidden by in-game overlays
+  // (for example "JC" for the saved player "JC28102") without fuzzy guessing.
+  if (/^[a-z]{2}$/.test(needle)) {
+    const prefixMatches = list.filter(player => normalize(player.name).startsWith(needle));
+    return prefixMatches.length === 1 ? prefixMatches[0] : null;
+  }
   // Three-character roster names (for example OCC) are valid, but too short
   // for safe fuzzy matching. Accept them only when OCR reads them exactly.
   if (needle.length === 3) return null;
