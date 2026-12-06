@@ -200,7 +200,7 @@ function similarity(a, b) {
 
 function matchKnownPlayer(name, list) {
   const needle = normalize(name);
-  if (!needle || needle.length < 3) return null;
+  if (!needle || needle.length < 2) return null;
 
   const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
@@ -211,9 +211,27 @@ function matchKnownPlayer(name, list) {
     const prefixMatches = list.filter(player => normalize(player.name).startsWith(needle));
     return prefixMatches.length === 1 ? prefixMatches[0] : null;
   }
-  // Three-character roster names (for example OCC) are valid, but too short
-  // for safe fuzzy matching. Accept them only when OCR reads them exactly.
-  if (needle.length === 3) return null;
+  // A three-character OCR fragment may contain one OCR substitution
+  // (for example "mri" for the saved name "mrki"). Accept it only when
+  // exactly one roster entry is a sufficiently strong match.
+  if (needle.length === 3) {
+    const shortMatches = list.map(player => {
+      const saved = normalize(player.name);
+      let score = 0;
+      for (let size = 3; size <= Math.min(4, saved.length); size++) {
+        for (let start = 0; start + size <= saved.length; start++) {
+          score = Math.max(score, similarity(saved.slice(start, start + size), needle));
+        }
+      }
+      return { player, score };
+    }).sort((a, b) => b.score - a.score);
+    const best = shortMatches[0];
+    const second = shortMatches[1];
+    return best && best.score >= 0.72 &&
+      (!second || best.score - second.score >= 0.15)
+      ? best.player
+      : null;
+  }
 
   // OCR often misreads one or two letters inside a visible name fragment.
   // Compare the OCR text against every same-sized window of each saved name,
