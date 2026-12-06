@@ -467,8 +467,8 @@ async function scanImages(files, type) {
           });
           const cropX = Math.floor(imageWidth * 0.23);
           const cropWidth = Math.floor(imageWidth * 0.43);
-          const cropY = Math.floor(imageHeight * 0.28);
-          const cropHeight = Math.floor(imageHeight * 0.52);
+          const cropY = Math.floor(imageHeight * 0.20);
+          const cropHeight = Math.floor(imageHeight * 0.70);
           const nameCanvas = document.createElement("canvas");
           nameCanvas.width = cropWidth;
           nameCanvas.height = cropHeight;
