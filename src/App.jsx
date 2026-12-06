@@ -233,6 +233,16 @@ function matchKnownPlayer(name, list, allowFuzzy = true) {
 
   const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
+
+  // A clearly read, longer beginning of a saved player name may be enough
+  // even when its OCR box falls outside the strict fuzzy-match geometry.
+  // Only accept it when at least six characters match and exactly one
+  // roster entry has that prefix (e.g. "Thorben" -> "Thorben24110").
+  const uniqueLongPrefixMatches = needle.length >= 6
+    ? list.filter(player => normalize(player.name).startsWith(needle))
+    : [];
+  if (uniqueLongPrefixMatches.length === 1) return uniqueLongPrefixMatches[0];
+
   if (!allowFuzzy) return null;
 
   // Tesseract commonly confuses lowercase l with capital I in short
