@@ -198,12 +198,13 @@ function similarity(a, b) {
   return 1 - prev[y.length] / Math.max(x.length, y.length);
 }
 
-function matchKnownPlayer(name, list) {
+function matchKnownPlayer(name, list, allowFuzzy = true) {
   const needle = normalize(name);
   if (!needle || needle.length < 2) return null;
 
   const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
+  if (!allowFuzzy) return null;
   // Two-letter OCR fragments are accepted only as a unique prefix of one
   // saved roster name. This handles names partly hidden by in-game overlays
   // (for example "JC" for the saved player "JC28102") without fuzzy guessing.
@@ -211,24 +212,18 @@ function matchKnownPlayer(name, list) {
     const prefixMatches = list.filter(player => normalize(player.name).startsWith(needle));
     return prefixMatches.length === 1 ? prefixMatches[0] : null;
   }
-  // A three-character OCR fragment may contain one OCR substitution
-  // (for example "mri" for the saved name "mrki"). Accept it only when
-  // exactly one roster entry is a sufficiently strong match.
+  // A three-character OCR fragment may contain one OCR substitution,
+  // but only against a complete four-character roster name. Never compare
+  // it with arbitrary substrings of long names (which creates false players).
   if (needle.length === 3) {
-    const shortMatches = list.map(player => {
-      const saved = normalize(player.name);
-      let score = 0;
-      for (let size = 3; size <= Math.min(4, saved.length); size++) {
-        for (let start = 0; start + size <= saved.length; start++) {
-          score = Math.max(score, similarity(saved.slice(start, start + size), needle));
-        }
-      }
-      return { player, score };
-    }).sort((a, b) => b.score - a.score);
+    const shortMatches = list
+      .map(player => ({ player, score: similarity(normalize(player.name), needle) }))
+      .filter(match => normalize(match.player.name).length === 4)
+      .sort((a, b) => b.score - a.score);
     const best = shortMatches[0];
     const second = shortMatches[1];
-    return best && best.score >= 0.72 &&
-      (!second || best.score - second.score >= 0.15)
+    return best && best.score >= 0.75 &&
+      (!second || best.score - second.score >= 0.25)
       ? best.player
       : null;
   }
@@ -480,7 +475,19 @@ async function scanImages(files, type) {
       // confidently match a player from the shared roster.
       const matchedPlayers = new Map();
       for (const candidate of candidates) {
-        const player = matchKnownPlayer(candidate.name, players);
+        const box = candidate?.bbox || {};
+        const candidateX = Number(box.x0);
+        const candidateY = Number(box.y0);
+        const hasNameGeometry = Number.isFinite(candidateX) &&
+          Number.isFinite(candidateY) &&
+          candidateX >= imageWidth * 0.22 &&
+          candidateX <= imageWidth * 0.53 &&
+          candidateY >= imageHeight * 0.30 &&
+          candidateY <= imageHeight * 0.80;
+        // Exact full-name OCR remains usable anywhere. Approximate fragments
+        // are trusted only when their OCR box lies in the actual player-name
+        // column; this prevents unrelated UI/background text from adding players.
+        const player = matchKnownPlayer(candidate.name, players, hasNameGeometry);
         if (!player) continue;
         const previous = matchedPlayers.get(player.id);
         if (!previous || normalize(candidate.name).length > normalize(previous.candidate.name).length) {
