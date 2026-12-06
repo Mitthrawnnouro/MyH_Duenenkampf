@@ -580,11 +580,11 @@ async function scanImages(files, type) {
           candidateX <= imageWidth * 0.66 &&
           candidateY >= imageHeight * 0.30 &&
           candidateY <= imageHeight * 0.80;
-        const trustedNameCrop = candidate?.fromNameCrop === true;
         // Exact full-name OCR remains usable anywhere. Approximate fragments
-        // are trusted only when their OCR box lies in the actual player-name
-        // column; this prevents unrelated UI/background text from adding players.
-        const player = matchKnownPlayer(candidate.name, players, hasNameGeometry || trustedNameCrop);
+        // are trusted only when their OCR box lies inside the actual player-name
+        // rows. The enlarged crop can still contain overlay text; treating every
+        // crop line as trusted lets unrelated fragments falsely match long names.
+        const player = matchKnownPlayer(candidate.name, players, hasNameGeometry);
         if (!player) continue;
         const previous = matchedPlayers.get(player.id);
         if (!previous || normalize(candidate.name).length > normalize(previous.candidate.name).length) {
