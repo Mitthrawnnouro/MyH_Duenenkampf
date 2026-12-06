@@ -203,6 +203,14 @@ function normalizeUnicodeName(value) {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    // Normalize common look-alike characters shared by Latin and Cyrillic.
+    // This lets mixed-script roster entries compare consistently.
+    .replace(/[а-яё]/g, char => ({
+      "а": "a", "е": "e", "о": "o", "р": "p",
+      "с": "c", "х": "x", "у": "y", "к": "k",
+      "м": "m", "т": "t", "в": "b", "н": "h",
+      "і": "i"
+    }[char] || char))
     .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
@@ -214,9 +222,12 @@ function matchKnownPlayer(name, list, allowFuzzy = true) {
   // Treat that OCR spelling as a dedicated alias and never let it fall
   // through to general fuzzy matching (which could select an unrelated player).
   if (needle === "nobpbiu") {
+    const targetName = normalizeUnicodeName("ДОБРЫЙ DS");
     const target = list.find(player =>
-      normalizeUnicodeName(player.name) === "добрыйds"
+      normalizeUnicodeName(player.name) === targetName
     );
+    // Never let this known Cyrillic OCR fragment fall through to fuzzy
+    // matching and accidentally select a different Latin-script player.
     return target || null;
   }
 
