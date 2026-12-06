@@ -129,10 +129,10 @@ async function detectRosterStatuses(file) {
     // Checkbox columns measured from the supplied 831px-wide roster image:
     // green-player checkbox around 60-67%, blue-reserve checkbox around 84-91%.
     // Keep the columns separate so a blue reserve check is not read as green.
-    const greenLeft = Math.floor(0.59 * width);
-    const greenRight = Math.ceil(0.68 * width);
-    const blueLeft = Math.floor(0.83 * width);
-    const blueRight = Math.ceil(0.92 * width);
+    const greenLeft = Math.floor(0.53 * width);
+    const greenRight = Math.ceil(0.62 * width);
+    const blueLeft = Math.floor(0.75 * width);
+    const blueRight = Math.ceil(0.84 * width);
     const pixels = ctx.getImageData(0, 0, width, height).data;
     const greenCounts = new Uint16Array(height);
     const blueCounts = new Uint16Array(height);
