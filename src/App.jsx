@@ -129,8 +129,8 @@ async function detectRosterStatuses(file) {
     // Checkbox columns measured from the supplied 831px-wide roster image:
     // green-player checkbox around 60-67%, blue-reserve checkbox around 84-91%.
     // Keep the columns separate so a blue reserve check is not read as green.
-    const greenLeft = Math.floor(0.59 * width);
-    const greenRight = Math.ceil(0.69 * width);
+    const greenLeft = Math.floor(0.53 * width);
+    const greenRight = Math.ceil(0.62 * width);
     const blueLeft = Math.floor(0.75 * width);
     const blueRight = Math.ceil(0.85 * width);
     const pixels = ctx.getImageData(0, 0, width, height).data;
@@ -410,6 +410,53 @@ async function scanImages(files, type) {
                 .split(/\r?\n/)
                 .map(text => ({ text, bbox: null })));
       const candidates = extractCandidates(ocrLines, imageWidth, imageHeight);
+
+      // Run a second OCR pass on the left-hand name strip. In some roster
+      // screenshots, buttons cover the right side of the name row and the
+      // full-image OCR misses short names such as "mrki". The crop excludes
+      // most of the overlay and its coordinates are translated back so the
+      // normal row-based checkbox matching still works.
+      if (type === "registration") {
+        let cropUrl;
+        try {
+          const sourceImage = new Image();
+          cropUrl = URL.createObjectURL(file);
+          sourceImage.src = cropUrl;
+          await new Promise((resolve, reject) => {
+            sourceImage.onload = resolve;
+            sourceImage.onerror = reject;
+          });
+          const cropX = Math.floor(imageWidth * 0.23);
+          const cropWidth = Math.floor(imageWidth * 0.24);
+          const nameCanvas = document.createElement("canvas");
+          nameCanvas.width = cropWidth;
+          nameCanvas.height = imageHeight;
+          const nameContext = nameCanvas.getContext("2d");
+          nameContext.drawImage(sourceImage, cropX, 0, cropWidth, imageHeight, 0, 0, cropWidth, imageHeight);
+          const cropResult = await worker.recognize(nameCanvas, {}, { text: true, blocks: true });
+          const cropLines = (cropResult.data.blocks || []).flatMap(block =>
+            (block.paragraphs || []).flatMap(paragraph =>
+              (paragraph.lines || []).map(line => ({
+                text: line.text || "",
+                bbox: line.bbox ? {
+                  x0: Number(line.bbox.x0) + cropX,
+                  x1: Number(line.bbox.x1) + cropX,
+                  y0: Number(line.bbox.y0),
+                  y1: Number(line.bbox.y1)
+                } : null
+              }))
+            )
+          );
+          const fallbackCropLines = cropLines.length
+            ? cropLines
+            : String(cropResult.data.text || "").split(/\\r?\\n/).map(text => ({ text, bbox: null }));
+          candidates.push(...extractCandidates(fallbackCropLines, imageWidth, imageHeight));
+        } catch {
+          // The primary OCR result remains usable if the optional crop pass fails.
+        } finally {
+          if (cropUrl) URL.revokeObjectURL(cropUrl);
+        }
+      }
 
       // OCR creates many possible word groups. Only keep candidates that
       // confidently match a player from the shared roster.
