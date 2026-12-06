@@ -80,7 +80,7 @@ function extractCandidates(lines, imageWidth, imageHeight) {
     // groups independently so "RE Harry Hir A" can yield "Harry Hir".
     const tokens = withoutOverlays.match(/[A-Za-zÄÖÜäöüßØø0-9=.'’-]+/g) || [];
     const phrases = [];
-    for (let size = 1; size <= Math.min(4, tokens.length); size++) {
+    for (let size = 1; size <= Math.min(6, tokens.length); size++) {
       for (let index = 0; index + size <= tokens.length; index++) {
         const phrase = tokens.slice(index, index + size).join(" ");
         if (size === 1 && normalize(phrase).length < 2) continue;
@@ -255,8 +255,8 @@ function matchKnownPlayer(name, list, allowFuzzy = true) {
   if (!best) return null;
 
   // Short fragments are inherently ambiguous; require a stronger score.
-  const minScore = needle.length >= 8 ? 0.78 : needle.length >= 6 ? 0.84 : 0.94;
-  const clearWinner = !second || best.score - second.score >= 0.12;
+  const minScore = needle.length >= 8 ? 0.72 : needle.length >= 6 ? 0.84 : 0.94;
+  const clearWinner = !second || best.score - second.score >= 0.16;
   return best.score >= minScore && clearWinner ? best.player : null;
 }
 
