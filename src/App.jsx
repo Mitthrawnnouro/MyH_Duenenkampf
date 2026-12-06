@@ -205,6 +205,20 @@ function matchKnownPlayer(name, list, allowFuzzy = true) {
   const exact = list.find(player => normalize(player.name) === needle);
   if (exact) return exact;
   if (!allowFuzzy) return null;
+
+  // Recover a single missing or misread first character, but only when the
+  // remaining suffix matches one saved player exactly. This covers OCR
+  // reading "Iarak" as "larak" and dropping the initial G in "GIO 67".
+  const leadingCharacterMatches = list.filter(player => {
+    const saved = normalize(player.name);
+    const missingFirstCharacter = saved.length >= 4 && saved.slice(1) === needle;
+    const confusedCapitalI = saved.length >= 4 &&
+      saved.length === needle.length &&
+      saved[0] === "i" && needle[0] === "l" &&
+      saved.slice(1) === needle.slice(1);
+    return missingFirstCharacter || confusedCapitalI;
+  });
+  if (leadingCharacterMatches.length === 1) return leadingCharacterMatches[0];
   // Two-letter OCR fragments are accepted only as a unique prefix of one
   // saved roster name. This handles names partly hidden by in-game overlays
   // (for example "JC" for the saved player "JC28102") without fuzzy guessing.
