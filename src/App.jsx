@@ -228,6 +228,32 @@ function matchKnownPlayer(name, list, allowFuzzy = true) {
       : null;
   }
 
+  // OCR sometimes appends junk to the end of a visible name
+  // (e.g. "Neganase" for "Negan") or confuses letters near the end
+  // (e.g. "AliceZonee" for "AliceZombieland"). Compare the shared prefix,
+  // but require at least six matching leading characters for non-prefix cases
+  // and a clearly unique best roster entry.
+  if (needle.length >= 5) {
+    const prefixMatches = list.map(player => {
+      const saved = normalize(player.name);
+      let common = 0;
+      while (common < Math.min(saved.length, needle.length) &&
+             saved[common] === needle[common]) common++;
+      const isContainedPrefix = saved.startsWith(needle) || needle.startsWith(saved);
+      const score = isContainedPrefix && Math.min(saved.length, needle.length) >= 5
+        ? 1
+        : common >= 6 && common / needle.length >= 0.68 && common / saved.length >= 0.45
+          ? common / needle.length
+          : 0;
+      return { player, score };
+    }).filter(match => match.score > 0).sort((a, b) => b.score - a.score);
+    const bestPrefix = prefixMatches[0];
+    const secondPrefix = prefixMatches[1];
+    if (bestPrefix && (!secondPrefix || bestPrefix.score - secondPrefix.score >= 0.20)) {
+      return bestPrefix.player;
+    }
+  }
+
   // OCR often misreads one or two letters inside a visible name fragment.
   // Compare the OCR text against every same-sized window of each saved name,
   // rather than requiring an exact contiguous substring.
