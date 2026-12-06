@@ -449,7 +449,7 @@ async function scanImages(files, type) {
           );
           const fallbackCropLines = cropLines.length
             ? cropLines
-            : String(cropResult.data.text || "").split(/\\r?\\n/).map(text => ({ text, bbox: null }));
+            : String(cropResult.data.text || "").split(/\r?\n/).map(text => ({ text, bbox: null }));
           candidates.push(...extractCandidates(fallbackCropLines, imageWidth, imageHeight));
         } catch {
           // The primary OCR result remains usable if the optional crop pass fails.
