@@ -467,11 +467,13 @@ async function scanImages(files, type) {
           });
           const cropX = Math.floor(imageWidth * 0.23);
           const cropWidth = Math.floor(imageWidth * 0.43);
+          const cropY = Math.floor(imageHeight * 0.28);
+          const cropHeight = Math.floor(imageHeight * 0.52);
           const nameCanvas = document.createElement("canvas");
           nameCanvas.width = cropWidth;
-          nameCanvas.height = imageHeight;
+          nameCanvas.height = cropHeight;
           const nameContext = nameCanvas.getContext("2d");
-          nameContext.drawImage(sourceImage, cropX, 0, cropWidth, imageHeight, 0, 0, cropWidth, imageHeight);
+          nameContext.drawImage(sourceImage, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
           const cropResult = await worker.recognize(nameCanvas, {}, { text: true, blocks: true });
           const cropLines = (cropResult.data.blocks || []).flatMap(block =>
             (block.paragraphs || []).flatMap(paragraph =>
@@ -480,8 +482,8 @@ async function scanImages(files, type) {
                 bbox: line.bbox ? {
                   x0: Number(line.bbox.x0) + cropX,
                   x1: Number(line.bbox.x1) + cropX,
-                  y0: Number(line.bbox.y0),
-                  y1: Number(line.bbox.y1)
+                  y0: Number(line.bbox.y0) + cropY,
+                  y1: Number(line.bbox.y1) + cropY
                 } : null
               }))
             )
@@ -489,7 +491,8 @@ async function scanImages(files, type) {
           const fallbackCropLines = cropLines.length
             ? cropLines
             : String(cropResult.data.text || "").split(/\r?\n/).map(text => ({ text, bbox: null }));
-          candidates.push(...extractCandidates(fallbackCropLines, imageWidth, imageHeight));
+          candidates.push(...extractCandidates(fallbackCropLines, imageWidth, imageHeight)
+            .map(candidate => ({ ...candidate, fromNameCrop: true })));
         } catch {
           // The primary OCR result remains usable if the optional crop pass fails.
         } finally {
@@ -510,10 +513,11 @@ async function scanImages(files, type) {
           candidateX <= imageWidth * 0.66 &&
           candidateY >= imageHeight * 0.30 &&
           candidateY <= imageHeight * 0.80;
+        const trustedNameCrop = candidate?.fromNameCrop === true;
         // Exact full-name OCR remains usable anywhere. Approximate fragments
         // are trusted only when their OCR box lies in the actual player-name
         // column; this prevents unrelated UI/background text from adding players.
-        const player = matchKnownPlayer(candidate.name, players, hasNameGeometry);
+        const player = matchKnownPlayer(candidate.name, players, hasNameGeometry || trustedNameCrop);
         if (!player) continue;
         const previous = matchedPlayers.get(player.id);
         if (!previous || normalize(candidate.name).length > normalize(previous.candidate.name).length) {
