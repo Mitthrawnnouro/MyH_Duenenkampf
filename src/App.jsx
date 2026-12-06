@@ -164,8 +164,12 @@ async function detectRosterStatuses(file) {
             greenTotal += greenCounts[row];
             blueTotal += blueCounts[row];
           }
-          if (greenTotal > 18 && greenTotal > blueTotal * 1.25) detected.push("played");
-          else if (blueTotal > 18 && blueTotal > greenTotal * 1.25) detected.push("bench");
+          const centerY = (clusterStart + clusterEnd) / 2;
+          if (greenTotal > 18 && greenTotal > blueTotal * 1.25) {
+            detected.push({ y: centerY, status: "played" });
+          } else if (blueTotal > 18 && blueTotal > greenTotal * 1.25) {
+            detected.push({ y: centerY, status: "bench" });
+          }
         }
         clusterStart = -1;
       }
@@ -376,19 +380,29 @@ async function scanImages(files, type) {
       const file = selectedFiles[i];
       setProgress(`Bild ${i + 1} von ${selectedFiles.length}: ${file.name}`);
 
-      const result = await worker.recognize(file);
+      const result = await worker.recognize(file, {}, { text: true, blocks: true });
       combinedText += `\n\n--- BILD ${i + 1}: ${file.name} ---\n${result.data.text || ""}`;
 
       const imageWidth = result.data.imageSize?.width || 831;
       const imageHeight = result.data.imageSize?.height || 1920;
-      // Tesseract.js 6 returns plain text by default; line objects may be absent.
-      // Keep geometry when available, otherwise split the recognized text into
-      // synthetic lines so candidate extraction still works in both workflows.
-      const ocrLines = Array.isArray(result.data.lines) && result.data.lines.length
-        ? result.data.lines
-        : String(result.data.text || "")
-            .split(/\r?\n/)
-            .map(text => ({ text, bbox: null }));
+      // Request Tesseract block output so each recognized name keeps its
+      // vertical position. Status marks are then matched to the same player row,
+      // never paired by list order.
+      const blockLines = (result.data.blocks || []).flatMap(block =>
+        (block.paragraphs || []).flatMap(paragraph =>
+          (paragraph.lines || []).map(line => ({
+            text: line.text || "",
+            bbox: line.bbox || null
+          }))
+        )
+      );
+      const ocrLines = blockLines.length
+        ? blockLines
+        : (Array.isArray(result.data.lines) && result.data.lines.length
+            ? result.data.lines
+            : String(result.data.text || "")
+                .split(/\r?\n/)
+                .map(text => ({ text, bbox: null })));
       const candidates = extractCandidates(ocrLines, imageWidth, imageHeight);
 
       // OCR creates many possible word groups. Only keep candidates that
@@ -404,18 +418,29 @@ async function scanImages(files, type) {
       }
 
       const orderedMatches = [...matchedPlayers.values()];
-      // OCR text is returned in top-to-bottom order. The symbol scan returns
-      // checked rows in the same order. Only pair them when every visible
-      // matched name has a corresponding unambiguous check mark.
+      // Match each checked box to the OCR name in the same visual row.
+      // In this game layout the checkbox sits below the name by roughly 6%
+      // of image height. If OCR geometry is missing or no nearby check exists,
+      // leave the status unknown rather than shifting another player's status.
       const rowStatuses = type === "registration"
         ? await detectRosterStatuses(file)
         : [];
-      const canPairStatuses = type === "registration" && rowStatuses.length === orderedMatches.length;
 
-      orderedMatches.forEach(({ player }, index) => {
-        const status = type === "registration"
-          ? (canPairStatuses ? rowStatuses[index] : "unknown")
-          : "result";
+      orderedMatches.forEach(({ player, candidate }) => {
+        let status = type === "registration" ? "unknown" : "result";
+        const box = candidate?.bbox;
+        if (type === "registration" && box &&
+            Number.isFinite(Number(box.y0)) && Number.isFinite(Number(box.y1)) &&
+            rowStatuses.length) {
+          const nameCenterY = (Number(box.y0) + Number(box.y1)) / 2;
+          const expectedCheckY = nameCenterY + imageHeight * 0.06;
+          const nearest = rowStatuses
+            .map(mark => ({ ...mark, distance: Math.abs(mark.y - expectedCheckY) }))
+            .sort((a, b) => a.distance - b.distance)[0];
+          if (nearest && nearest.distance <= imageHeight * 0.035) {
+            status = nearest.status;
+          }
+        }
         combinedDetections.push({
           name: player.name,
           status,
